@@ -12,6 +12,7 @@ final class App
         '/api/presets' => 'GET',
         '/api/benchmarks' => 'GET',
         '/api/predict' => 'POST',
+        '/api/triage' => 'POST',
         '/api/batch-predict' => 'POST',
     ];
 
@@ -41,7 +42,11 @@ final class App
             if (!is_array($payload)) {
                 return $this->error(400, 'The request body must be a JSON object', $headers);
             }
-            $problems = $path === '/api/predict' ? Validator::predict($payload) : Validator::batch($payload);
+            $problems = match ($path) {
+                '/api/predict' => Validator::predict($payload),
+                '/api/triage' => Validator::triage($payload),
+                default => Validator::batch($payload),
+            };
             if ($problems !== []) {
                 return $this->error(422, 'Some values are not valid', $headers, ['details' => $problems]);
             }

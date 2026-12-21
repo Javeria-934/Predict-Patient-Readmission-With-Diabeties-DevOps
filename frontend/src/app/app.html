@@ -51,27 +51,27 @@
     <!-- Presets Quick Ribbon -->
     <section class="presets-ribbon">
       <div class="presets-label-block">
-        <span class="presets-tag">QUICK ARCHETYPES</span>
-        <span class="presets-hint">Select a validated clinical patient archetype to populate EHR values:</span>
+        <span class="presets-tag">EXAMPLE PATIENTS</span>
+        <span class="presets-hint">Fill the form with an example patient:</span>
       </div>
       <div class="preset-buttons">
         <button 
           type="button" 
-          class="btn fill-slide-btn preset-btn preset-high"
-          (click)="applyPreset(presets()[0]?.data || {})">
-          High Risk: Frequent Inpatient
+          class="btn fill-slide-btn preset-btn preset-low"
+          (click)="applyPreset('low')">
+          Low Risk
         </button>
         <button 
           type="button" 
           class="btn fill-slide-btn preset-btn preset-mod"
-          (click)="applyPreset(presets()[1]?.data || {})">
-          Moderate Risk: Cardiac Comorbidity
+          (click)="applyPreset('uncertain')">
+          Uncertain
         </button>
         <button 
           type="button" 
-          class="btn fill-slide-btn preset-btn preset-low"
-          (click)="applyPreset(presets()[2]?.data || {})">
-          Low Risk: Routine Elective Care
+          class="btn fill-slide-btn preset-btn preset-high"
+          (click)="applyPreset('high')">
+          High Risk
         </button>
       </div>
     </section>
@@ -83,7 +83,7 @@
         <div class="card-header header-blue">
           <div>
             <h2 class="card-title">Patient Electronic Health Record Parameters</h2>
-            <span class="card-caption">Adjust clinical parameters below and click Recalculate to evaluate probability</span>
+            <span class="card-caption">The result updates as you change the details below</span>
           </div>
         </div>
 
@@ -152,6 +152,17 @@
                 <input id="primaryDiag" type="text" 
                   [ngModel]="patient().diag_1" 
                   (ngModelChange)="updateField('diag_1', $event)">
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-col">
+                <label for="dischargedTo">Discharged To</label>
+                <select id="dischargedTo"
+                  [ngModel]="patient().discharge_disposition_id"
+                  (ngModelChange)="updateField('discharge_disposition_id', $event)">
+                  <option *ngFor="let opt of dischargeOptions" [value]="opt.code">{{ opt.name }}</option>
+                </select>
               </div>
             </div>
           </fieldset>
@@ -236,7 +247,7 @@
             type="button" 
             class="btn fill-slide-btn btn-primary recalculate-btn" 
             [disabled]="isPredicting()"
-            (click)="predict()">
+            (click)="runTriage()">
             <span *ngIf="isPredicting()">Calculating Probability...</span>
             <span *ngIf="!isPredicting() && !isRecalculating()">Recalculate Clinical Probability</span>
             <span *ngIf="isRecalculating() && !isPredicting()">Recalculation Complete</span>
@@ -245,7 +256,7 @@
       </section>
 
       <!-- Right Column: Interactive Risk Output & Factors -->
-      <section class="card results-card" *ngIf="prediction() as p">
+      <section class="card results-card" *ngIf="triage() as t">
         <div class="card-header header-risk">
           <div class="risk-header-flex">
             <div>
@@ -258,91 +269,66 @@
           </div>
         </div>
 
-        <!-- Dynamic Color-Coded Risk Display -->
-        <div class="score-display" [style.border-color]="getRiskColor(p.risk_tier)" [style.background-color]="getRiskBg(p.risk_tier)">
+        <!-- Score, meter and result -->
+        <div class="score-display" [attr.data-result]="t.result">
           <div class="score-top">
             <div class="probability-metric">
-              <span class="probability-value" [style.color]="getRiskColor(p.risk_tier)">
-                {{ p.risk_percentage }}%
-              </span>
-              <span class="probability-label">30-Day Readmission Risk</span>
+              <span class="probability-value">{{ (t.score * 100).toFixed(1) }}%</span>
+              <span class="probability-label">Readmission score (average patient: {{ (t.average_readmission_rate * 100).toFixed(0) }}%)</span>
             </div>
-
-            <div class="tier-pill" [attr.data-tier]="p.risk_tier">
-              {{ p.risk_tier.toUpperCase() }} RISK TIER
-            </div>
+            <div class="tier-pill">{{ resultText[t.result].name }}</div>
           </div>
 
-          <!-- Multi-Segment Visual Risk Spectrum Meter -->
-          <div class="risk-spectrum-container">
-            <div class="spectrum-labels">
-              <span class="spec-lbl low-lbl">Low (0-20%)</span>
-              <span class="spec-lbl mod-lbl">Moderate (20-45%)</span>
-              <span class="spec-lbl high-lbl">High (45-70%)</span>
-              <span class="spec-lbl crit-lbl">Critical (70%+)</span>
+          <div class="cutoff-meter">
+            <div class="meter-bar">
+              <div class="zone zone-low" [style.width.%]="meterPosition(t.lower_cutoff)"></div>
+              <div class="zone zone-uncertain" [style.width.%]="meterPosition(t.upper_cutoff) - meterPosition(t.lower_cutoff)"></div>
+              <div class="zone zone-high"></div>
+              <div class="meter-pin" [style.left.%]="meterPosition(t.score)"></div>
             </div>
-            <div class="risk-spectrum-bar">
-              <div class="segment seg-low"></div>
-              <div class="segment seg-mod"></div>
-              <div class="segment seg-high"></div>
-              <div class="segment seg-crit"></div>
-              <div class="current-indicator-pin" [style.left.%]="p.risk_percentage"></div>
+            <div class="meter-ticks">
+              <span class="tick tick-start">0%</span>
+              <span class="tick" [style.left.%]="meterPosition(t.lower_cutoff)">{{ (t.lower_cutoff * 100).toFixed(1) }}%</span>
+              <span class="tick" [style.left.%]="meterPosition(t.upper_cutoff)">{{ (t.upper_cutoff * 100).toFixed(1) }}%</span>
+              <span class="tick tick-end">40%+</span>
             </div>
+            <ul class="zone-list">
+              <li [class.current]="t.result === 'low'"><span class="swatch zone-low"></span>Low risk: below {{ (t.lower_cutoff * 100).toFixed(1) }}%</li>
+              <li [class.current]="t.result === 'uncertain'"><span class="swatch zone-uncertain"></span>Uncertain: in between</li>
+              <li [class.current]="t.result === 'high'"><span class="swatch zone-high"></span>High risk: above {{ (t.upper_cutoff * 100).toFixed(1) }}%</li>
+            </ul>
+            <p class="cutoff-note">Cutoffs for patients aged {{ t.age_group === '<50' ? 'under 50' : t.age_group === '80+' ? '80 and over' : t.age_group.replace('-', ' to ') }}. Each age group has its own.</p>
           </div>
 
-          <div class="classification-strip">
-            <span class="class-label">Clinical Decision Status:</span>
-            <span class="class-value" [style.color]="getRiskColor(p.risk_tier)">
-              {{ p.prediction === 1 ? 'High Likelihood of Readmission (<30 Days)' : 'Low Likelihood of Early Readmission (>30 Days / No)' }}
-            </span>
-          </div>
-        </div>
-
-        <!-- Decision Cutoff Threshold Simulator -->
-        <div class="threshold-simulator">
-          <div class="threshold-header">
-            <label for="threshSlider">Clinical Sensitivity Cutoff: {{ threshold().toFixed(2) }}</label>
-            <span class="threshold-flag">
-              Flagged: {{ p.prediction === 1 ? 'POSITIVE READMISSION' : 'NEGATIVE DISCHARGE' }}
-            </span>
-          </div>
-          <input 
-            id="threshSlider" 
-            type="range" 
-            min="0.05" 
-            max="0.95" 
-            step="0.05" 
-            [value]="threshold()" 
-            (input)="onThresholdSlider($event)">
-          <div class="threshold-captions">
-            <span class="caption-left">Higher Sensitivity (Catches More Readmissions)</span>
-            <span class="caption-right">Higher Specificity (Fewer False Alerts)</span>
+          <div class="result-text" aria-live="polite">
+            <strong>{{ resultText[t.result].status }}. {{ resultText[t.result].action }}</strong>
+            <span>In tests, about {{ (t.readmitted_in_similar_result * 100).toFixed(0) }} in 100 patients of this age with this result were readmitted within 30 days.</span>
           </div>
         </div>
 
         <!-- Color-Coded Feature Impact Factors -->
         <div class="factors-section">
           <div class="factors-header">
-            <h3 class="factors-title">Primary Clinical Drivers</h3>
+            <h3 class="factors-title">What moved this score</h3>
             <span class="factors-legend">
-              <span class="legend-chip chip-risk">Red: Drives Risk Up</span>
-              <span class="legend-chip chip-safe">Green: Protective / Reduces Risk</span>
+              <span class="legend-chip chip-risk">Red: raises it</span>
+              <span class="legend-chip chip-safe">Green: lowers it</span>
             </span>
           </div>
 
           <div class="factors-list">
-            <div *ngFor="let factor of p.top_factors" class="factor-row">
+            <div *ngFor="let factor of t.top_factors" class="factor-row">
               <div class="factor-info">
                 <span class="factor-name">{{ factor.label }}</span>
                 <span class="factor-direction" [class.dir-increase]="factor.direction === 'increases_risk'" [class.dir-reduce]="factor.direction === 'reduces_risk'">
-                  {{ factor.direction === 'increases_risk' ? 'Increases Risk' : 'Protective Factor' }}
+                  {{ factor.direction === 'increases_risk' ? 'Raises the score' : 'Lowers the score' }}
                 </span>
               </div>
               <div class="factor-bar-wrapper">
                 <div class="factor-bar" 
                   [class.bar-increase]="factor.direction === 'increases_risk'" 
                   [class.bar-reduce]="factor.direction === 'reduces_risk'"
-                  [style.width.%]="factor.impact > 100 ? 100 : (factor.impact < -100 ? 100 : factor.impact)">
+                  [style.width.%]="factorWidth(factor, t.top_factors)">
                 </div>
               </div>
             </div>
