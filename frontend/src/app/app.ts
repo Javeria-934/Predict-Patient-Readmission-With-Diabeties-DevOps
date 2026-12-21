@@ -56,9 +56,9 @@ export interface PredictionResult {
   styleUrl: './app.scss'
 })
 export class App implements OnInit {
-  // Use relative path '/api' when served by Flask, fallback to 127.0.0.1:5000 if on dev server 4200
+  // The Angular dev server (port 4200) calls the PHP API on 8080; otherwise the API shares the page's origin
   private readonly apiUrl = typeof window !== 'undefined' && window.location.port === '4200' 
-    ? 'http://127.0.0.1:5000/api' 
+    ? 'http://127.0.0.1:8080/api' 
     : '/api';
 
   // Navigation state
@@ -260,7 +260,16 @@ export class App implements OnInit {
         this.lastCalculatedAt.set(timeStr);
         setTimeout(() => this.isRecalculating.set(false), 600);
       },
-      error: () => {
+      error: (err) => {
+        // The API answered with an error: show it instead of an estimate the model did not make
+        if (typeof err.error?.error === 'string') {
+          const details = Object.entries(err.error.details ?? {}).map(([field, problem]) => `${field.replace('patient.', '')} ${problem}`);
+          this.prediction.set(null);
+          this.errorMessage.set([err.error.error, ...details].join('. '));
+          this.isPredicting.set(false);
+          this.isRecalculating.set(false);
+          return;
+        }
         // Autonomous clinical client-side fallback for static GitHub Pages hosting
         const fallback = this.computeClientSideRisk(this.patient(), this.threshold());
         this.prediction.set(fallback);
