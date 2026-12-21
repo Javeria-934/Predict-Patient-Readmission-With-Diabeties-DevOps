@@ -16,28 +16,51 @@ Once started:
 - Open your browser at: **[http://127.0.0.1:5000](http://127.0.0.1:5000)**
 - The Flask service immediately serves the compiled Angular application and all prediction endpoints.
 
+This mode does not use the PHP API: the page calls Flask directly. Use the setup below to run the full stack.
+
 ---
 
-## 2. Optional Development Mode (Live Reloading)
+## 2. Full Stack (Angular + PHP + Flask)
 
-If you wish to make live modifications to the Angular frontend source code:
+The browser calls the PHP API, which validates each request and forwards it to the Flask model service. PHP 8.3 or newer is required; no Composer packages or extra extensions are needed. Run each command from the project root in its own terminal:
 
-1. **Terminal 1 (Backend API):**
+1. **Model service (Flask, port 5000):**
    ```powershell
+   pip install -r requirements.txt
    python api/app.py
    ```
-2. **Terminal 2 (Angular Development Server):**
+2. **PHP API (port 8080):**
+   ```powershell
+   php -S 127.0.0.1:8080 -t backend/public backend/public/index.php
+   ```
+   Check it at **[http://127.0.0.1:8080/api/health](http://127.0.0.1:8080/api/health)**. The response names both servers.
+3. **Angular development server (port 4200):**
    ```powershell
    cd frontend
    npm start
    ```
-   Open **[http://localhost:4200](http://localhost:4200)**. The Angular development server proxies requests to `http://127.0.0.1:5000/api`.
+   Open **[http://localhost:4200](http://localhost:4200)**.
 
-3. **Recompiling the Production Bundle:**
-   ```powershell
-   cd frontend
-   npm run build
-   ```
+Settings are read from environment variables:
+
+| Variable | Used by | Default |
+| :--- | :--- | :--- |
+| `ML_SERVICE_URL` | PHP | `http://127.0.0.1:5000` |
+| `ML_TIMEOUT_SECONDS` | PHP | `30` |
+| `CORS_ALLOWED_ORIGINS` | PHP | `http://localhost:4200,http://127.0.0.1:4200` |
+| `FLASK_HOST` | Flask | `127.0.0.1` |
+| `FLASK_PORT` | Flask | `5000` |
+
+**PHP API tests:**
+```powershell
+php backend/tests/run.php
+```
+
+**Recompiling the production bundle:**
+```powershell
+cd frontend
+npm run build
+```
 
 ---
 
@@ -46,7 +69,11 @@ If you wish to make live modifications to the Angular frontend source code:
 ```
 PatientReadmissionDataset/
 ├── api/
-│   └── app.py                  # Flask service (serves API & Angular static bundle)
+│   └── app.py                  # Flask model service (also serves the Angular static bundle)
+├── backend/
+│   ├── public/index.php        # PHP API entry point
+│   ├── src/                    # Routing, CORS, validation, model service client
+│   └── tests/run.php           # PHP tests
 ├── frontend/
 │   ├── src/
 │   │   ├── app/

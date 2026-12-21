@@ -392,5 +392,7 @@ def serve_angular(path):
 
 if __name__ == "__main__":
     load_resources()
-    print("Starting Flask server on http://127.0.0.1:5000 ...")
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    host = os.environ.get("FLASK_HOST", "127.0.0.1")
+    port = int(os.environ.get("FLASK_PORT", "5000"))
+    print(f"Starting Flask server on http://{host}:{port} ...")
+    app.run(host=host, port=port, debug=False)
