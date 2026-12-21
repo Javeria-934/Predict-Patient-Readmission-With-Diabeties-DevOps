@@ -30,6 +30,13 @@ final class Validator
         'number_diagnoses' => 16,
     ];
 
+    /** Risk triage needs every form field: its cutoffs are wrong if any is left out. */
+    private const TRIAGE_FIELDS = [
+        'time_in_hospital', 'number_inpatient', 'number_emergency', 'number_outpatient', 'num_lab_procedures',
+        'num_medications', 'number_diagnoses', 'diag_1', 'A1Cresult', 'insulin', 'change', 'diabetesMed',
+        'age', 'gender', 'discharge_disposition_id',
+    ];
+
     private const CHOICES = [
         'gender' => ['Male', 'Female', 'Unknown/Invalid'],
         'age' => ['[0-10)', '[10-20)', '[20-30)', '[30-40)', '[40-50)', '[50-60)', '[60-70)', '[70-80)', '[80-90)', '[90-100)'],
@@ -53,6 +60,26 @@ final class Validator
         }
 
         return $errors + self::patient($patient, 'patient');
+    }
+
+    /**
+     * @param array<mixed> $payload
+     * @return array<string, string>
+     */
+    public static function triage(array $payload): array
+    {
+        $patient = $payload['patient'] ?? null;
+        if (!self::isObject($patient)) {
+            return ['patient' => 'is required and must be an object with at least one field'];
+        }
+        $errors = self::patient($patient, 'patient');
+        foreach (self::TRIAGE_FIELDS as $field) {
+            if (in_array($patient[$field] ?? null, [null, ''], true)) {
+                $errors["patient.$field"] = 'is required';
+            }
+        }
+
+        return $errors;
     }
 
     /**

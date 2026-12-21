@@ -2,6 +2,7 @@ import { Component, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { Subscription } from 'rxjs';
 
 export interface PatientData {
   gender: string;
@@ -36,17 +37,23 @@ export interface FeatureFactor {
   direction: string;
 }
 
-export interface PredictionResult {
-  model: string;
-  mode: string;
-  threshold: number;
-  probability: number;
-  prediction: number;
-  readmitted_label: string;
-  risk_tier: 'Low' | 'Moderate' | 'High' | 'Critical';
-  risk_percentage: number;
+export interface TriageResult {
+  score: number;
+  result: 'low' | 'uncertain' | 'high';
+  age_group: string;
+  lower_cutoff: number;
+  upper_cutoff: number;
+  readmitted_in_similar_result: number;
+  average_readmission_rate: number;
   top_factors: FeatureFactor[];
 }
+
+// The triage model uses exactly these fields, and its cutoffs need all of them
+const TRIAGE_FIELDS = [
+  'time_in_hospital', 'number_inpatient', 'number_emergency', 'number_outpatient', 'num_lab_procedures',
+  'num_medications', 'number_diagnoses', 'diag_1', 'A1Cresult', 'insulin', 'change', 'diabetesMed',
+  'age', 'gender', 'discharge_disposition_id'
+];
 
 @Component({
   selector: 'app-root',
@@ -106,23 +113,45 @@ export class App implements OnInit {
   });
 
   // Outputs
-  readonly prediction = signal<PredictionResult | null>(null);
+  readonly triage = signal<TriageResult | null>(null);
+  private triageRequest?: Subscription;
+  private triageTimer?: ReturnType<typeof setTimeout>;
+
+  // The meter stops at 40%: higher scores are rare and would squeeze the cutoffs together
+  readonly meterMax = 0.4;
+  readonly resultText = {
+    low: { name: 'Low risk', status: 'Unlikely to be readmitted within 30 days', action: 'Normal discharge.' },
+    uncertain: { name: 'Uncertain', status: 'The model cannot say yes or no', action: 'A clinician should decide.' },
+    high: { name: 'High risk', status: 'More likely than usual to be readmitted within 30 days', action: 'Arrange follow-up.' }
+  };
+  readonly dischargeOptions = [
+    { code: '1', name: 'Home' },
+    { code: '6', name: 'Home with home health service' },
+    { code: '3', name: 'Skilled nursing facility' },
+    { code: '22', name: 'Rehabilitation facility' },
+    { code: '2', name: 'Another short-term hospital' },
+    { code: '5', name: 'Another inpatient care institution' },
+    { code: '4', name: 'Intermediate care facility' },
+    { code: '23', name: 'Long-term care hospital' },
+    { code: '7', name: 'Left against medical advice' },
+    { code: '18', name: 'Not recorded' }
+  ];
   
-  // Archetype Presets (fallback embedded)
+  // Example patients, used until the API sends its own
   readonly presets = signal<any[]>([
     {
-      id: 'high',
-      title: 'High Risk: Frequent Inpatient',
+      id: 'low',
+      title: 'Low Risk',
       data: {
-        gender: 'Male', age: '[60-70)', time_in_hospital: 7, num_lab_procedures: 58,
-        num_procedures: 1, num_medications: 21, number_inpatient: 3, number_emergency: 2,
-        number_outpatient: 1, number_diagnoses: 9, A1Cresult: '>8', insulin: 'Up',
-        change: 'Ch', diabetesMed: 'Yes', diag_1: '250.02', diag_2: '428', diag_3: '401'
+        gender: 'Female', age: '[40-50)', time_in_hospital: 1, num_lab_procedures: 32,
+        num_procedures: 0, num_medications: 6, number_inpatient: 0, number_emergency: 0,
+        number_outpatient: 0, number_diagnoses: 4, A1Cresult: 'Norm', insulin: 'No',
+        change: 'No', diabetesMed: 'Yes', diag_1: '786', diag_2: '250.00', diag_3: '401'
       }
     },
     {
-      id: 'mod',
-      title: 'Moderate Risk: Cardiac Comorbidity',
+      id: 'uncertain',
+      title: 'Uncertain',
       data: {
         gender: 'Female', age: '[70-80)', time_in_hospital: 4, num_lab_procedures: 45,
         num_procedures: 2, num_medications: 15, number_inpatient: 1, number_emergency: 0,
@@ -131,13 +160,13 @@ export class App implements OnInit {
       }
     },
     {
-      id: 'low',
-      title: 'Low Risk: Routine Elective Care',
+      id: 'high',
+      title: 'High Risk',
       data: {
-        gender: 'Female', age: '[40-50)', time_in_hospital: 2, num_lab_procedures: 32,
-        num_procedures: 0, num_medications: 8, number_inpatient: 0, number_emergency: 0,
-        number_outpatient: 0, number_diagnoses: 4, A1Cresult: 'Norm', insulin: 'No',
-        change: 'No', diabetesMed: 'Yes', diag_1: '250.00', diag_2: '401', diag_3: '272'
+        gender: 'Male', age: '[60-70)', time_in_hospital: 7, num_lab_procedures: 58,
+        num_procedures: 1, num_medications: 21, number_inpatient: 4, number_emergency: 2,
+        number_outpatient: 1, number_diagnoses: 9, A1Cresult: '>8', insulin: 'Up',
+        change: 'Ch', diabetesMed: 'Yes', diag_1: '428', diag_2: '250.02', diag_3: '401'
       }
     }
   ]);
@@ -151,7 +180,7 @@ export class App implements OnInit {
     this.checkHealth();
     this.loadPresets();
     this.loadBenchmarks();
-    this.predict();
+    this.runTriage();
   }
 
   checkHealth(): void {
@@ -169,9 +198,10 @@ export class App implements OnInit {
   loadPresets(): void {
     this.http.get<any[]>(`${this.apiUrl}/presets`).subscribe({
       next: (data) => {
-        if (data && data.length > 0) {
-          this.presets.set(data);
-        }
+        // Keep the built-in example when the API does not send one with the same id.
+        this.presets.update((current) =>
+          current.map((preset) => data?.find((item) => item.id === preset.id) ?? preset)
+        );
       },
       error: (err) => console.error('Failed loading presets:', err)
     });
@@ -206,11 +236,11 @@ export class App implements OnInit {
     });
   }
 
-  applyPreset(presetData: any): void {
-    const sanitized = { ...presetData };
+  applyPreset(id: 'low' | 'uncertain' | 'high'): void {
+    const sanitized = { ...this.presets().find((preset) => preset.id === id)?.data };
     delete sanitized.race; // Ensure race is not set
-    this.patient.set({ ...this.patient(), ...sanitized });
-    this.predict();
+    this.patient.set({ ...this.patient(), discharge_disposition_id: '1', ...sanitized });
+    this.runTriage();
   }
 
   updateField(field: keyof PatientData, value: any): void {
@@ -231,140 +261,52 @@ export class App implements OnInit {
     }
     const updated = { ...this.patient(), [field]: parsedValue };
     this.patient.set(updated);
+    // Update the meter shortly after the last change
+    clearTimeout(this.triageTimer);
+    this.triageTimer = setTimeout(() => this.runTriage(), 400);
   }
 
-  onThresholdSlider(event: Event): void {
-    const val = parseFloat((event.target as HTMLInputElement).value);
-    this.threshold.set(val);
-    this.predict();
-  }
-
-  predict(): void {
+  runTriage(): void {
+    clearTimeout(this.triageTimer);
+    this.triageRequest?.unsubscribe(); // an older answer must not replace a newer one
     this.isPredicting.set(true);
-    this.isRecalculating.set(true);
     this.errorMessage.set(null);
 
-    const payload = {
-      model: this.selectedModel(),
-      mode: this.selectedMode(),
-      threshold: this.threshold(),
-      patient: this.patient()
-    };
+    const form = this.patient();
+    const patient = Object.fromEntries(TRIAGE_FIELDS.map(field => [field, form[field]]));
 
-    this.http.post<PredictionResult>(`${this.apiUrl}/predict`, payload).subscribe({
+    this.triageRequest = this.http.post<TriageResult>(`${this.apiUrl}/triage`, { patient }).subscribe({
       next: (res) => {
-        this.prediction.set(res);
+        this.triage.set(res);
         this.isPredicting.set(false);
-        const now = new Date();
-        const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        this.lastCalculatedAt.set(timeStr);
+        this.isRecalculating.set(true);
+        this.lastCalculatedAt.set(
+          new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        );
         setTimeout(() => this.isRecalculating.set(false), 600);
       },
       error: (err) => {
-        // The API answered with an error: show it instead of an estimate the model did not make
+        // No score is shown: an estimate the model did not make would be misleading
+        this.triage.set(null);
+        this.isPredicting.set(false);
         if (typeof err.error?.error === 'string') {
           const details = Object.entries(err.error.details ?? {}).map(([field, problem]) => `${field.replace('patient.', '')} ${problem}`);
-          this.prediction.set(null);
           this.errorMessage.set([err.error.error, ...details].join('. '));
-          this.isPredicting.set(false);
-          this.isRecalculating.set(false);
-          return;
+        } else {
+          this.errorMessage.set('The risk model cannot be reached, so no score is shown.');
         }
-        // Autonomous clinical client-side fallback for static GitHub Pages hosting
-        const fallback = this.computeClientSideRisk(this.patient(), this.threshold());
-        this.prediction.set(fallback);
-        this.isPredicting.set(false);
-        this.errorMessage.set(null);
-        const now = new Date();
-        const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        this.lastCalculatedAt.set(timeStr);
-        setTimeout(() => this.isRecalculating.set(false), 600);
       }
     });
   }
 
-  computeClientSideRisk(patient: PatientData, threshold: number): PredictionResult {
-    let logOdds = -2.10;
-    logOdds += Math.min(patient.number_inpatient || 0, 5) * 0.45;
-    logOdds += Math.min(patient.time_in_hospital || 0, 14) * 0.06;
-    logOdds += Math.min(patient.number_emergency || 0, 4) * 0.25;
-
-    if (patient.A1Cresult === '>8') logOdds += 0.35;
-    else if (patient.A1Cresult === 'Norm') logOdds -= 0.20;
-
-    if (patient.insulin === 'Up') logOdds += 0.30;
-    else if (patient.insulin === 'Down') logOdds += 0.15;
-    else if (patient.insulin === 'No') logOdds -= 0.10;
-
-    if (patient.change === 'Ch') logOdds += 0.18;
-    logOdds += Math.min(patient.number_diagnoses || 0, 12) * 0.04;
-    logOdds += Math.min(patient.num_medications || 0, 30) * 0.015;
-
-    const prob = 1.0 / (1.0 + Math.exp(-logOdds));
-    const roundedProb = Math.round(prob * 1000) / 1000;
-    const pred = roundedProb >= threshold ? 1 : 0;
-
-    let riskTier: 'Low' | 'Moderate' | 'High' | 'Critical' = 'Low';
-    if (roundedProb >= 0.70) riskTier = 'Critical';
-    else if (roundedProb >= 0.45) riskTier = 'High';
-    else if (roundedProb >= 0.20) riskTier = 'Moderate';
-
-    const factors: FeatureFactor[] = [];
-    if (patient.number_inpatient > 0) {
-      factors.push({ feature: 'number_inpatient', label: `Prior Inpatient Admissions (${patient.number_inpatient})`, impact: 85 + patient.number_inpatient * 20, direction: 'increases_risk' });
-    }
-    if (patient.time_in_hospital > 4) {
-      factors.push({ feature: 'time_in_hospital', label: `Length of Stay (${patient.time_in_hospital} days)`, impact: 50 + patient.time_in_hospital * 5, direction: 'increases_risk' });
-    }
-    if (patient.A1Cresult === '>8') {
-      factors.push({ feature: 'A1Cresult', label: 'Elevated Glycemia (HbA1c >8%)', impact: 65, direction: 'increases_risk' });
-    } else if (patient.A1Cresult === 'Norm') {
-      factors.push({ feature: 'A1Cresult', label: 'Controlled HbA1c (Normal)', impact: 35, direction: 'reduces_risk' });
-    }
-    if (patient.insulin === 'Up') {
-      factors.push({ feature: 'insulin', label: 'Insulin Escalation During Stay', impact: 55, direction: 'increases_risk' });
-    }
-    if (patient.number_emergency > 0) {
-      factors.push({ feature: 'number_emergency', label: 'Recent Emergency Department Visits', impact: 50, direction: 'increases_risk' });
-    }
-    if (patient.number_inpatient === 0) {
-      factors.push({ feature: 'number_inpatient', label: 'Zero Prior Inpatient Admissions', impact: 40, direction: 'reduces_risk' });
-    }
-    if (patient.change === 'No') {
-      factors.push({ feature: 'change', label: 'Stable Medication Regimen', impact: 30, direction: 'reduces_risk' });
-    }
-
-    return {
-      model: 'Clinical Risk Engine',
-      mode: 'standard_clinical',
-      threshold: threshold,
-      probability: roundedProb,
-      prediction: pred,
-      readmitted_label: pred === 1 ? 'Readmitted (<30 Days)' : 'Not Readmitted / >30 Days',
-      risk_tier: riskTier,
-      risk_percentage: Math.round(roundedProb * 1000) / 10,
-      top_factors: factors.slice(0, 6)
-    };
+  /** Position of a score on the meter, in percent of its width. */
+  meterPosition(score: number): number {
+    return Math.min(score / this.meterMax, 1) * 100;
   }
 
-  getRiskColor(tier: string | undefined): string {
-    switch (tier) {
-      case 'Low': return '#059669';       // Emerald
-      case 'Moderate': return '#d97706';  // Amber
-      case 'High': return '#ea580c';      // Warm Orange
-      case 'Critical': return '#dc2626';  // Clinical Red
-      default: return '#475569';
-    }
-  }
-
-  getRiskBg(tier: string | undefined): string {
-    switch (tier) {
-      case 'Low': return '#ecfdf5';
-      case 'Moderate': return '#fffbeb';
-      case 'High': return '#fff7ed';
-      case 'Critical': return '#fef2f2';
-      default: return '#f1f5f9';
-    }
+  /** Bar length relative to the strongest factor. */
+  factorWidth(factor: FeatureFactor, all: FeatureFactor[]): number {
+    return (Math.abs(factor.impact) / Math.max(...all.map(f => Math.abs(f.impact)), 1e-9)) * 100;
   }
 
   loadSampleBatch(): void {

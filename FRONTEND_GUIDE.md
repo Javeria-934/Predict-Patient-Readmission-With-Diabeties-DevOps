@@ -85,12 +85,12 @@ PatientReadmissionDataset/
 ```
 
 ### Key Interactive Features:
-1. **Dynamic Risk Stratification:** Modifying any clinical parameter (days in hospital, inpatient admissions, HbA1c result, insulin adjustment) triggers instant recalculation of 30-day readmission probability and risk tier.
-2. **Archetype Presets:** Buttons with **fill slide animation** load clinically verified archetypes (*High Risk Frequent Inpatient*, *Moderate Risk Cardiac*, *Low Risk Routine Care*).
-3. **Threshold Simulator:** Slider allows testing the clinical trade-off between the paper's 89% accuracy collapse (threshold 0.50) and 60% clinical readmission capture (lower threshold).
-4. **Feature Impact Waterfall:** Real-time breakdown displaying which Electronic Health Record factors drive risk upward or act protectively.
+1. **Risk score and meter:** Changing any field recalculates the 30-day readmission score. A meter shows the two cutoffs for the patient's age group and whether the result is low risk, uncertain or high risk.
+2. **Example patients:** Three buttons fill the form with made-up patients, one for each result.
+3. **Clear failures:** If the model cannot be reached or a value is out of range, the page shows a message and no score.
+4. **What moved the score:** SHAP values for the current patient, summed for each form field.
 5. **Audited Benchmark View:** Complete tabulated comparison against the published Cureus 2025 paper metrics across LightGBM, CatBoost, XGBoost, Random Forest, and Logistic Regression.
-6. **Cohort Batch Screening:** Screens multi-patient encounters concurrently and visualizes an emergency triage breakdown.
+6. **Cohort Batch Screening:** Scores several patients at once. It uses the earlier cost-sensitive model and risk tiers, so its percentages differ from the patient page.
 
 ---
 

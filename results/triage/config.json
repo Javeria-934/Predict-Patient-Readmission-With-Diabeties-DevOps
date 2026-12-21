@@ -1,0 +1,68 @@
+{
+  "fields": [
+    "time_in_hospital",
+    "number_inpatient",
+    "number_emergency",
+    "number_outpatient",
+    "num_lab_procedures",
+    "num_medications",
+    "number_diagnoses",
+    "diag_1",
+    "A1Cresult",
+    "insulin",
+    "change",
+    "diabetesMed",
+    "age",
+    "gender",
+    "discharge_disposition_id"
+  ],
+  "target": 0.9,
+  "average_readmission_rate": 0.1139,
+  "mean_test_auc": 0.6698,
+  "age_groups": [
+    {
+      "age_group": "<50",
+      "lower": 0.056905745673139885,
+      "upper": 0.1932280342895084,
+      "mean_test": {
+        "missed": 0.088,
+        "rate_low": 0.0377,
+        "rate_uncertain": 0.0986,
+        "rate_high": 0.2961
+      }
+    },
+    {
+      "age_group": "50-69",
+      "lower": 0.05772563444439971,
+      "upper": 0.1776120858028698,
+      "mean_test": {
+        "missed": 0.0989,
+        "rate_low": 0.0465,
+        "rate_uncertain": 0.0975,
+        "rate_high": 0.2439
+      }
+    },
+    {
+      "age_group": "70-79",
+      "lower": 0.07063507364798183,
+      "upper": 0.19116853666767145,
+      "mean_test": {
+        "missed": 0.0972,
+        "rate_low": 0.0591,
+        "rate_uncertain": 0.1148,
+        "rate_high": 0.2478
+      }
+    },
+    {
+      "age_group": "80+",
+      "lower": 0.07049199478066503,
+      "upper": 0.1896749429831946,
+      "mean_test": {
+        "missed": 0.0938,
+        "rate_low": 0.0679,
+        "rate_uncertain": 0.1221,
+        "rate_high": 0.2362
+      }
+    }
+  ]
+}

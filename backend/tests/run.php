@@ -85,6 +85,15 @@ $payload = ['model' => 'catboost', 'mode' => 'unweighted', 'threshold' => 0.5, '
 check('valid prediction', 200, $post('/api/predict', $payload)[0]);
 check('body forwarded unchanged', ['POST', '/api/predict', json_encode($payload)], $ml->calls[0]);
 check('empty batch allowed', 200, $post('/api/batch-predict', ['patients' => []])[0]);
+$form = $good + [
+    'number_inpatient' => 1, 'number_emergency' => 0, 'number_outpatient' => 0, 'num_lab_procedures' => 45,
+    'num_medications' => 15, 'number_diagnoses' => 7, 'diag_1' => '250.00', 'insulin' => 'Up', 'change' => 'Ch',
+    'diabetesMed' => 'Yes', 'discharge_disposition_id' => '1',
+];
+check('valid triage', 200, $post('/api/triage', ['patient' => $form])[0]);
+check('triage names the missing field', ['patient.diag_1'], array_keys(Validator::triage(['patient' => ['diag_1' => ''] + $form])));
+check('triage needs every field', 11, count(Validator::triage(['patient' => $good])));
+check('triage checks ranges', ['patient.num_medications'], array_keys(Validator::triage(['patient' => ['num_medications' => 500] + $form])));
 $ml->fail = new UpstreamException('down', 503);
 check('model service down', [503, '{"error":"down"}'], [$post('/api/predict', $payload)[0], $post('/api/predict', $payload)[2]]);
 

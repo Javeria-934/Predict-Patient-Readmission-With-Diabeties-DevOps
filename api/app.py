@@ -19,6 +19,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.append(str(PROJECT_ROOT))
 
 from src.config import NUMERICAL_FEATURES, CATEGORICAL_FEATURES, RESULTS_DIR
+from src.age_cutoffs_analyse import age_groups
+from src.conformal import triage
 
 # Initialize Flask app
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist" / "frontend" / "browser"
@@ -36,6 +38,7 @@ CACHE = {
     "preprocessor": None,
     "feature_names": None,
     "models": {},
+    "triage": None,
 }
 
 def load_resources():
@@ -52,6 +55,11 @@ def load_resources():
         names_path = RESULTS_DIR / "feature_names.joblib"
         if names_path.exists():
             CACHE["feature_names"] = joblib.load(names_path)
+
+    if CACHE["triage"] is None:
+        triage_dir = RESULTS_DIR / "triage"
+        with open(triage_dir / "config.json") as f:
+            CACHE["triage"] = (joblib.load(triage_dir / "model.joblib"), json.load(f))
 
     models_to_load = {
         ("lightgbm", "unweighted"): RESULTS_DIR / "advanced_models" / "saved_models" / "lightgbm_unweighted.joblib",
@@ -177,33 +185,33 @@ def health():
 def presets():
     return jsonify([
         {
-            "id": "high_risk_frequent_admit",
-            "title": "High Risk: Frequent Inpatient Admission",
-            "description": "Patient with 3 inpatient stays in prior year, elevated HbA1c >8%, and increased insulin dose.",
+            "id": "low",
+            "title": "Low Risk",
+            "description": "Middle-aged patient with chest symptoms, no prior stays and a one-day stay.",
             "data": {
-                "race": "AfricanAmerican",
-                "gender": "Male",
-                "age": "[60-70)",
-                "time_in_hospital": 7,
-                "num_lab_procedures": 58,
-                "num_procedures": 1,
-                "num_medications": 21,
-                "number_inpatient": 3,
-                "number_emergency": 2,
-                "number_outpatient": 1,
-                "number_diagnoses": 9,
-                "A1Cresult": ">8",
-                "insulin": "Up",
-                "change": "Ch",
+                "race": "Caucasian",
+                "gender": "Female",
+                "age": "[40-50)",
+                "time_in_hospital": 1,
+                "num_lab_procedures": 32,
+                "num_procedures": 0,
+                "num_medications": 6,
+                "number_inpatient": 0,
+                "number_emergency": 0,
+                "number_outpatient": 0,
+                "number_diagnoses": 4,
+                "A1Cresult": "Norm",
+                "insulin": "No",
+                "change": "No",
                 "diabetesMed": "Yes",
-                "diag_1": "250.02",
-                "diag_2": "428",
+                "diag_1": "786",
+                "diag_2": "250.00",
                 "diag_3": "401"
             }
         },
         {
-            "id": "moderate_risk_cardiac",
-            "title": "Moderate Risk: Elderly Cardiac Patient",
+            "id": "uncertain",
+            "title": "Uncertain",
             "description": "Elderly patient (70-80) with 1 prior admission, 15 medications, stable glucose.",
             "data": {
                 "race": "Caucasian",
@@ -227,28 +235,28 @@ def presets():
             }
         },
         {
-            "id": "low_risk_routine",
-            "title": "Low Risk: First-Time Elective Care",
-            "description": "Middle-aged patient with zero prior hospitalizations, normal labs, short stay.",
+            "id": "high",
+            "title": "High Risk",
+            "description": "Admitted for heart failure, with 4 inpatient stays in the prior year and HbA1c above 8%.",
             "data": {
-                "race": "Caucasian",
-                "gender": "Female",
-                "age": "[40-50)",
-                "time_in_hospital": 2,
-                "num_lab_procedures": 32,
-                "num_procedures": 0,
-                "num_medications": 8,
-                "number_inpatient": 0,
-                "number_emergency": 0,
-                "number_outpatient": 0,
-                "number_diagnoses": 4,
-                "A1Cresult": "Norm",
-                "insulin": "No",
-                "change": "No",
+                "race": "AfricanAmerican",
+                "gender": "Male",
+                "age": "[60-70)",
+                "time_in_hospital": 7,
+                "num_lab_procedures": 58,
+                "num_procedures": 1,
+                "num_medications": 21,
+                "number_inpatient": 4,
+                "number_emergency": 2,
+                "number_outpatient": 1,
+                "number_diagnoses": 9,
+                "A1Cresult": ">8",
+                "insulin": "Up",
+                "change": "Ch",
                 "diabetesMed": "Yes",
-                "diag_1": "250.00",
-                "diag_2": "401",
-                "diag_3": "272"
+                "diag_1": "428",
+                "diag_2": "250.02",
+                "diag_3": "401"
             }
         }
     ])
@@ -295,6 +303,70 @@ def predict():
         "risk_tier": risk_tier,
         "risk_percentage": round(prob_positive * 100, 1),
         "top_factors": top_factors
+    })
+
+
+FIELD_LABELS = {
+    "time_in_hospital": "Length of stay",
+    "number_inpatient": "Prior inpatient stays",
+    "number_emergency": "Emergency room visits",
+    "number_outpatient": "Outpatient encounters",
+    "num_lab_procedures": "Laboratory procedures",
+    "num_medications": "Prescribed medications",
+    "number_diagnoses": "Recorded diagnoses",
+    "diag_1": "Primary diagnosis",
+    "A1Cresult": "HbA1c test result",
+    "insulin": "Insulin modification",
+    "change": "Medication changed",
+    "diabetesMed": "Diabetes medication",
+    "age": "Age",
+    "gender": "Gender",
+    "discharge_disposition_id": "Discharged to",
+}
+
+
+def triage_factors(model, row: pd.DataFrame, limit=6):
+    """SHAP values of this prediction (log-odds), added up per form field."""
+    preprocessor, classifier = model.named_steps["preprocessor"], model.named_steps["classifier"]
+    contrib = classifier.predict_proba(preprocessor.transform(row), pred_contrib=True)
+    contrib = np.asarray(contrib.todense() if hasattr(contrib, "todense") else contrib).ravel()[:-1]
+    numeric, categorical = (preprocessor.transformers_[i][2] for i in (0, 1))
+    levels = preprocessor.named_transformers_["cat"].named_steps["onehot"].categories_
+    owners = list(numeric) + [c for c, values in zip(categorical, levels) for _ in values]
+    totals = pd.Series(contrib).groupby(owners).sum()
+    totals = totals[totals.abs().sort_values(ascending=False).index][:limit]
+    return [
+        {"feature": f, "label": FIELD_LABELS[f], "impact": round(float(v), 4),
+         "direction": "increases_risk" if v >= 0 else "reduces_risk"}
+        for f, v in totals.items()
+    ]
+
+
+@app.route("/api/triage", methods=["POST"])
+def triage_patient():
+    """Low risk, uncertain or high risk, using the cutoffs of the patient's age group."""
+    load_resources()
+    model, config = CACHE["triage"]
+    patient = (request.get_json(force=True) or {}).get("patient", {})
+    missing = [f for f in config["fields"] if patient.get(f) in (None, "")]
+    if missing:
+        # The cutoffs only hold when every field is filled in.
+        return jsonify({"error": "Some values are missing", "details": {f: "is required" for f in missing}}), 422
+
+    row = pd.DataFrame([{f: float(patient[f]) if f in NUMERICAL_FEATURES else str(patient[f]) for f in config["fields"]}])
+    score = float(model.predict_proba(row)[0, 1])
+    group_name = str(age_groups(row["age"])[0])
+    group = next(g for g in config["age_groups"] if g["age_group"] == group_name)
+    result = str(triage(np.array([score]), group["lower"], group["upper"])[0])
+    return jsonify({
+        "score": score,
+        "result": result,
+        "age_group": group_name,
+        "lower_cutoff": group["lower"],
+        "upper_cutoff": group["upper"],
+        "readmitted_in_similar_result": group["mean_test"][f"rate_{result}"],
+        "average_readmission_rate": config["average_readmission_rate"],
+        "top_factors": triage_factors(model, row),
     })
 
 
