@@ -19,7 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.append(str(PROJECT_ROOT))
 
 from src.config import NUMERICAL_FEATURES, CATEGORICAL_FEATURES, RESULTS_DIR
-from src.age_cutoffs_analyse import age_groups
+from src.age_groups import age_groups
 from src.conformal import triage
 
 # Initialize Flask app

@@ -1,0 +1,17 @@
+# Send Docker only what the model service needs. The other two images have their own folders.
+*
+!api/app.py
+!api/requirements.txt
+!src/__init__.py
+!src/config.py
+!src/age_groups.py
+!src/conformal.py
+!results/preprocessor.joblib
+!results/feature_names.joblib
+!results/three_way_comparison.csv
+!results/saved_models/xgboost.joblib
+!results/saved_models/random_forest.joblib
+!results/saved_models/logistic_regression.joblib
+!results/advanced_models/extended_benchmark_table.csv
+!results/advanced_models/saved_models/
+!results/triage/
