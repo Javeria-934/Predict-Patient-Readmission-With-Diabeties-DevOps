@@ -19,8 +19,8 @@ from sklearn.metrics import roc_auc_score
 from sklearn.pipeline import Pipeline
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from src.age_cutoffs_analyse import AGES, age_groups
 from src.age_cutoffs_train import SEEDS, load_cohort, model_settings, split_patients
+from src.age_groups import AGES, age_groups
 from src.config import CATEGORICAL_FEATURES, NUMERICAL_FEATURES, RESULTS_DIR
 from src.conformal import fit_group_cutoffs, triage
 from src.models import get_model

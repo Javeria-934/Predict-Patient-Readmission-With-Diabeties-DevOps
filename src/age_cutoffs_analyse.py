@@ -20,21 +20,16 @@ from sklearn.metrics import average_precision_score, roc_auc_score
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from src.age_cutoffs_train import MODELS, SCORES_DIR, SEEDS, load_cohort
+from src.age_groups import AGES, age_groups
 from src.conformal import fit_cutoffs, fit_group_cutoffs, keep_answers, triage
 
 OUT = SCORES_DIR.parent
-AGES = ["<50", "50-69", "70-79", "80+"]
 ALPHAS = [0.1, 0.2]
 BUDGETS = [0.05, 0.10, 0.20]
 NAMES = {
     "logistic_regression": "Logistic regression", "random_forest": "Random forest", "xgboost": "XGBoost",
     "dnn": "Neural network", "lightgbm": "LightGBM", "catboost": "CatBoost",
 }
-
-
-def age_groups(age):
-    decade = pd.Series(age).str.extract(r"\[(\d+)-")[0].astype(int)
-    return np.select([decade < 50, decade < 70, decade < 80], AGES[:3], AGES[3])
 
 
 def share(mask, of):

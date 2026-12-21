@@ -1,0 +1,54 @@
+# Start everything: docker compose up --build
+# Browser -> frontend (Nginx) -> backend (PHP) -> ml (Flask)
+name: readmission
+
+services:
+  frontend:
+    build: ./frontend
+    ports:
+      - "${APP_PORT:-8000}:8080"
+    networks: [web]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    environment:
+      ML_SERVICE_URL: http://ml:5000
+      ML_TIMEOUT_SECONDS: ${ML_TIMEOUT_SECONDS:-30}
+    networks: [web, models]
+    depends_on:
+      ml:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Not reachable from outside: only the PHP backend can call it.
+  ml:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    networks: [models]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/api/health', timeout=20)"]
+      interval: 10s
+      timeout: 25s
+      retries: 5
+      start_period: 40s
+    restart: unless-stopped
+
+networks:
+  web:
+  models:
+    internal: true

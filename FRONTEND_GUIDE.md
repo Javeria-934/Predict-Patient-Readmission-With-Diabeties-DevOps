@@ -20,7 +20,33 @@ This mode does not use the PHP API: the page calls Flask directly. Use the setup
 
 ---
 
-## 2. Full Stack (Angular + PHP + Flask)
+## 2. Run Everything With Docker
+
+Needs only Docker Desktop. From the project root:
+
+```powershell
+docker compose up --build -d
+```
+
+Open **[http://localhost:8000](http://localhost:8000)**. The first build takes several minutes; later starts are quick.
+
+| Service | Contains | Reachable from outside |
+| :--- | :--- | :--- |
+| `frontend` | Built Angular page, served by Nginx, which also passes `/api` to `backend` | Yes, port 8000 |
+| `backend` | PHP API | No |
+| `ml` | Flask model service | No |
+
+```powershell
+docker compose ps        # are all three healthy?
+docker compose logs -f   # messages from the services (Ctrl+C to leave)
+docker compose down      # stop everything
+```
+
+To change the port, copy `.env.example` to `.env` and edit `APP_PORT`.
+
+---
+
+## 3. Full Stack Without Docker (Angular + PHP + Flask)
 
 The browser calls the PHP API, which validates each request and forwards it to the Flask model service. PHP 8.3 or newer is required; no Composer packages or extra extensions are needed. Run each command from the project root in its own terminal:
 
@@ -64,7 +90,7 @@ npm run build
 
 ---
 
-## 3. System Architecture & Interactivity
+## 4. System Architecture & Interactivity
 
 ```
 PatientReadmissionDataset/
@@ -94,7 +120,7 @@ PatientReadmissionDataset/
 
 ---
 
-## 4. Design Compliance Summary
+## 5. Design Compliance Summary
 
 - **Zero Emojis:** Completely eliminated emoji and non-clinical decorative characters.
 - **No Hover Animations:** Removed all bouncing, floating, scaling, and pulsing animations.
