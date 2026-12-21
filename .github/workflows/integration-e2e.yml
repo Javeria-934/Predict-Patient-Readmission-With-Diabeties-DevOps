@@ -1,0 +1,25 @@
+# Starts all three Docker containers and checks real predictions on every push
+name: Integration E2E
+
+on:
+  push:
+    branches-ignore: [gh-pages]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker-stack:
+    name: Page, PHP and Flask together
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and start the containers
+        run: docker compose up --build --detach --wait --wait-timeout 180
+      - name: Check the page and the predictions
+        run: python3 tests/e2e/check_stack.py
+      - name: Show container logs if something failed
+        if: failure()
+        run: docker compose logs --no-color
