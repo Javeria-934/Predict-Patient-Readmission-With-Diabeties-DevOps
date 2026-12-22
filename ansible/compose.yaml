@@ -1,0 +1,33 @@
+# Practice lab for Ansible: one control machine and two Ubuntu machines.
+# Start:  docker compose -f ansible/compose.yaml up -d --build
+# Use:    docker compose -f ansible/compose.yaml exec control ansible-playbook install_monitoring.yml
+# Stop:   docker compose -f ansible/compose.yaml down -v
+name: readmission-ansible
+
+services:
+  control:
+    build:
+      context: lab
+      dockerfile: control.Dockerfile
+    volumes:
+      - ./:/ansible:ro
+      - keys:/keys
+    environment:
+      # Files from Windows look writable by everyone, and Ansible then ignores ansible.cfg unless named here.
+      ANSIBLE_CONFIG: /ansible/ansible.cfg
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  node1: &node
+    build:
+      context: lab
+      dockerfile: node.Dockerfile
+    volumes:
+      - keys:/keys:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  node2: *node
+
+volumes:
+  keys:

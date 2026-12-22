@@ -1,0 +1,35 @@
+# Checks the Ansible playbook on every push: syntax first, then a real run on a fresh Ubuntu machine
+name: Ansible CI
+
+on:
+  push:
+    branches-ignore: [gh-pages]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  playbook:
+    name: Run the playbook twice
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ansible
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install Ansible
+        run: pip install ansible-core==2.22.1 && ansible-galaxy collection install ansible.posix
+      - name: Check the syntax
+        run: ansible-playbook --syntax-check install_monitoring.yml
+      # GitHub's machine is a normal Ubuntu server with systemd, like EC2.
+      - name: Run it on this machine
+        run: ansible-playbook -i localhost, -c local install_monitoring.yml
+      - name: Run it again, which must change nothing
+        run: |
+          ansible-playbook -i localhost, -c local install_monitoring.yml | tee second-run.txt
+          grep -qE 'changed=0 .*failed=0' second-run.txt
