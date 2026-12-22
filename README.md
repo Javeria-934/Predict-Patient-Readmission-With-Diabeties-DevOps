@@ -25,7 +25,7 @@ Additionally, two **novel advanced gradient boosters** were introduced to establ
 5. **LightGBM** (Histogram-based boosting with Exclusive Feature Bundling; achieved new SOTA AUC-ROC of **0.6897**)
 6. **CatBoost** (Ordered boosting with symmetric oblivious trees to counteract target leakage)
 
-📖 **Full Research & Novelty Paper:** See [RESEARCH_PAPER.md](file:///c:/Users/javer/OneDrive/Desktop/PatientReadmissionDataset/RESEARCH_PAPER.md) (or [Novelty_Paper.md](file:///c:/Users/javer/OneDrive/Desktop/PatientReadmissionDataset/Novelty_Paper.md)) for the complete academic write-up, methodology audit, accuracy paradox analysis, and multi-model benchmark tables.
+📖 **Base paper:** [cureus-0017-00000082437.pdf](cureus-0017-00000082437.pdf) (Emi-Johnson & Nkrumah, *Cureus*, 2025).
 
 ---
 
@@ -33,8 +33,6 @@ Additionally, two **novel advanced gradient boosters** were introduced to establ
 
 ```
 PatientReadmissionDataset/
-├── RESEARCH_PAPER.md                # Comprehensive academic paper, audit & novelty benchmark
-├── Novelty_Paper.md                 # Duplicate academic novelty paper
 ├── results.md                       # Systematic discrepancy and audit report
 ├── Data_Preprocessing.md            # Detailed methodology, decisions, and leakage audits
 ├── Training_Models/                 # Deep-dive documentation for each individual model
