@@ -1,0 +1,64 @@
+# Installs monitoring on every machine in the inventory:
+#   - htop and sysstat, to look at CPU, memory and disk by hand
+#   - Prometheus Node Exporter, which publishes the machine's measurements on port 9100
+#   - a check that the readmission app answers
+#
+# Run: ansible-playbook install_monitoring.yml
+# Running it a second time should change nothing (changed=0).
+
+- name: Install monitoring
+  hosts: all
+  become: true
+
+  tasks:
+    - name: Install the monitoring packages
+      ansible.builtin.apt:
+        name: [htop, sysstat, curl, prometheus-node-exporter]
+        state: present
+        # Leave out optional extras: faster, and less to keep up to date
+        install_recommends: false
+        update_cache: true
+        cache_valid_time: 3600
+
+    # A normal server (like EC2) starts programs with systemd.
+    - name: Start Node Exporter and start it after every reboot
+      ansible.builtin.service:
+        name: prometheus-node-exporter
+        state: started
+        enabled: true
+      when: ansible_service_mgr == "systemd"
+
+    # Containers have no systemd, so start it directly if it is not already running.
+    - name: Check whether Node Exporter is running (containers)
+      ansible.builtin.command: pgrep -f /usr/bin/prometheus-node-exporter
+      register: exporter
+      changed_when: false
+      failed_when: false
+      when: ansible_service_mgr != "systemd"
+
+    - name: Start Node Exporter (containers)
+      ansible.builtin.command: >-
+        start-stop-daemon --start --background
+        --exec /usr/bin/prometheus-node-exporter
+      when: ansible_service_mgr != "systemd" and exporter.rc != 0
+
+    - name: Wait until Node Exporter answers on port 9100
+      ansible.builtin.uri:
+        url: http://localhost:9100/metrics
+      register: metrics
+      retries: 10
+      delay: 2
+      until: metrics.status == 200
+
+    - name: Check that the readmission app answers
+      ansible.builtin.uri:
+        url: "{{ app_health_url }}"
+        timeout: 10
+      register: app
+      failed_when: false
+      when: app_health_url is defined
+
+    - name: Report the app's state
+      ansible.builtin.debug:
+        msg: "Readmission app: {{ 'UP' if app.status | default(0) == 200 else 'DOWN (' ~ (app.msg | default('not checked')) ~ ')' }}"
+      when: app_health_url is defined
